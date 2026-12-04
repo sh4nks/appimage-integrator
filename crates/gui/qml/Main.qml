@@ -8,6 +8,7 @@ ApplicationWindow {
 
     readonly property var pending: backend.pending === "" ? null : JSON.parse(backend.pending)
     readonly property var apps: backend.apps === "" ? [] : JSON.parse(backend.apps)
+    readonly property var settings: backend.settings === "" ? null : JSON.parse(backend.settings)
 
     width: pending ? 560 : 760
     height: pending ? 280 : 520
@@ -167,10 +168,33 @@ ApplicationWindow {
                         onClicked: backend.checkUpdates()
                     }
                     ToolButton {
-                        text: "Refresh"
-                        icon.name: "view-refresh"
-                        enabled: !backend.busy
-                        onClicked: backend.refresh()
+                        id: menuButton
+
+                        text: "Menu"
+                        icon.name: "application-menu"
+                        display: AbstractButton.IconOnly
+                        down: pressed || appMenu.visible
+                        onClicked: appMenu.open()
+
+                        Menu {
+                            id: appMenu
+
+                            x: menuButton.width - width
+                            y: menuButton.height
+
+                            MenuItem {
+                                text: "Refresh"
+                                icon.name: "view-refresh"
+                                enabled: !backend.busy
+                                onTriggered: backend.refresh()
+                            }
+                            MenuItem {
+                                text: "Settings"
+                                icon.name: "configure"
+                                enabled: !backend.busy && window.settings !== null
+                                onTriggered: settingsDialog.edit(window.settings, JSON.parse(backend.services()))
+                            }
+                        }
                     }
                 }
             }
@@ -274,6 +298,12 @@ ApplicationWindow {
                 visible: backend.status !== ""
             }
         }
+    }
+
+    SettingsDialog {
+        id: settingsDialog
+
+        onAccepted: backend.saveSettings(appimageDir, JSON.stringify(watchDirs), watchService, updateTimer)
     }
 
     Dialog {

@@ -1,2 +1,9 @@
 /target
 *.AppImage
+
+# makepkg output
+/dist/arch/*/pkg/
+/dist/arch/*/src/
+/dist/arch/*/*-git/
+/dist/arch/*/*.tar.gz
+/dist/arch/*/*.pkg.tar*

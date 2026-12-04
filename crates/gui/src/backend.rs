@@ -11,6 +11,7 @@ pub mod qobject {
         #[qproperty(QString, apps)]
         #[qproperty(QString, pending)]
         #[qproperty(QString, status)]
+        #[qproperty(QString, settings)]
         #[qproperty(bool, busy)]
         #[qproperty(bool, updatable)]
         type Backend = super::BackendRust;
@@ -38,6 +39,19 @@ pub mod qobject {
         fn run_pending(self: Pin<&mut Self>) -> bool;
 
         #[qinvokable]
+        #[cxx_name = "saveSettings"]
+        fn save_settings(
+            self: Pin<&mut Self>,
+            appimage_dir: &QString,
+            watch_dirs: &QString,
+            watch_service: bool,
+            update_timer: bool,
+        ) -> bool;
+
+        #[qinvokable]
+        fn services(self: Pin<&mut Self>) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "checkUpdates"]
         fn check_updates(self: Pin<&mut Self>);
 
@@ -55,12 +69,15 @@ use std::fs;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use appimage_integrator_core::{Dirs, Integrated, inspect, integrate, list, remove, replace};
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use serde_json::json;
+
+const WATCH_SERVICE: &str = "appimage-integrator.service";
+const UPDATE_TIMER: &str = "appimage-integrator-update.timer";
 
 #[derive(Clone, Default)]
 struct UpdateState {
@@ -73,6 +90,7 @@ pub struct BackendRust {
     apps: QString,
     pending: QString,
     status: QString,
+    settings: QString,
     busy: bool,
     updatable: bool,
     dirs: Option<Dirs>,
@@ -85,7 +103,7 @@ impl qobject::Backend {
     pub fn start(mut self: Pin<&mut Self>) {
         self.as_mut().set_updatable(cfg!(feature = "update"));
         match Dirs::load() {
-            Ok(dirs) => self.as_mut().rust_mut().dirs = Some(dirs),
+            Ok(dirs) => self.as_mut().use_dirs(dirs),
             Err(error) => return self.show_status(error),
         }
         let file = std::env::args_os().skip(1).find(|argument| !argument.to_string_lossy().starts_with('-'));
@@ -183,6 +201,43 @@ impl qobject::Backend {
         }
     }
 
+    pub fn save_settings(
+        mut self: Pin<&mut Self>,
+        appimage_dir: &QString,
+        watch_dirs: &QString,
+        watch_service: bool,
+        update_timer: bool,
+    ) -> bool {
+        let Some(mut dirs) = self.rust().dirs.clone() else {
+            return false;
+        };
+        dirs.appimages = PathBuf::from(appimage_dir.to_string());
+        dirs.watched = serde_json::from_str(&watch_dirs.to_string()).unwrap_or_default();
+        if let Err(error) = dirs.save() {
+            self.show_status(error);
+            return false;
+        }
+        self.as_mut().use_dirs(dirs);
+        let watch_switched = set_unit_enabled(WATCH_SERVICE, watch_service);
+        if watch_switched == Ok(false) {
+            restart_watch_service();
+        }
+        match watch_switched.and(set_unit_enabled(UPDATE_TIMER, update_timer)) {
+            Ok(_) => self.as_mut().show_status("Settings saved"),
+            Err(error) => self.as_mut().show_status(format!("Settings saved, but {error}")),
+        }
+        self.refresh();
+        true
+    }
+
+    pub fn services(self: Pin<&mut Self>) -> QString {
+        let services = json!({
+            "watchService": unit_enabled(WATCH_SERVICE),
+            "updateTimer": unit_enabled(UPDATE_TIMER),
+        });
+        QString::from(&services.to_string())
+    }
+
     #[cfg(not(feature = "update"))]
     pub fn check_updates(self: Pin<&mut Self>) {}
 
@@ -229,6 +284,15 @@ impl qobject::Backend {
         self.as_mut().rust_mut().pending_file = Some(file);
         self.as_mut().rust_mut().pending_replaces = replaces;
         self.set_pending(QString::from(&pending.to_string()));
+    }
+
+    fn use_dirs(mut self: Pin<&mut Self>, dirs: Dirs) {
+        let settings = json!({
+            "appimageDir": dirs.appimages.to_string_lossy(),
+            "watchDirs": dirs.watched.iter().map(|dir| dir.to_string_lossy()).collect::<Vec<_>>(),
+        });
+        self.as_mut().rust_mut().dirs = Some(dirs);
+        self.set_settings(QString::from(&settings.to_string()));
     }
 
     fn items(self: Pin<&mut Self>) -> Option<Vec<Integrated>> {
@@ -367,6 +431,36 @@ fn run_appimage(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+fn restart_watch_service() {
+    let _ = Command::new("systemctl").args(["--user", "try-restart", WATCH_SERVICE]).stderr(Stdio::null()).status();
+}
+
+fn unit_enabled(unit: &str) -> Option<bool> {
+    let output = Command::new("systemctl").args(["--user", "is-enabled", unit]).stderr(Stdio::null()).output().ok()?;
+    parse_enabled(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn parse_enabled(state: &str) -> Option<bool> {
+    match state.trim() {
+        "enabled" | "enabled-runtime" => Some(true),
+        "disabled" => Some(false),
+        _ => None,
+    }
+}
+
+fn set_unit_enabled(unit: &str, enabled: bool) -> Result<bool, String> {
+    if unit_enabled(unit).is_none_or(|current| current == enabled) {
+        return Ok(false);
+    }
+    let action = if enabled { "enable" } else { "disable" };
+    let failed = |reason: &str| format!("cannot {action} {unit}: {reason}");
+    let output = Command::new("systemctl")
+        .args(["--user", action, "--now", unit])
+        .output()
+        .map_err(|error| failed(&error.to_string()))?;
+    if output.status.success() { Ok(true) } else { Err(failed(String::from_utf8_lossy(&output.stderr).trim())) }
+}
+
 fn file_url(path: &Path) -> String {
     let mut url = String::from("file://");
     for character in path.to_string_lossy().chars() {
@@ -406,7 +500,7 @@ fn base64(data: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{base64, file_url};
+    use super::{base64, file_url, parse_enabled};
     use std::path::Path;
 
     #[test]
@@ -416,6 +510,15 @@ mod tests {
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn reads_unit_states_that_can_be_switched() {
+        assert_eq!(parse_enabled("enabled\n"), Some(true));
+        assert_eq!(parse_enabled("disabled\n"), Some(false));
+        assert_eq!(parse_enabled("not-found\n"), None);
+        assert_eq!(parse_enabled("masked\n"), None);
+        assert_eq!(parse_enabled(""), None);
     }
 
     #[test]

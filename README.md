@@ -36,9 +36,12 @@ systemctl --user enable --now appimage-integrator.service       # watch folders
 systemctl --user enable --now appimage-integrator-update.timer  # daily update check
 ```
 
+Both can also be switched on and off under Settings in the GUI.
+
 ## Configuration
 
 Optional, in `~/.config/appimage-integrator/config.toml`. See [dist/config.example.toml](dist/config.example.toml).
+The GUI edits the same file under Settings and rewrites it without comments.
 
 ```toml
 appimage_dir = "~/Applications"
