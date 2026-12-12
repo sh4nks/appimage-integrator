@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use inotify::{EventMask, Inotify, WatchMask};
 
 use crate::integrate::integrate_in_place;
-use crate::{Dirs, Error, Integrated, appimage_type, list, remove};
+use crate::{Dirs, Error, Integrated, appimage_type, integrate, list, remove};
 
 const PARTIAL_DOWNLOAD_SUFFIXES: [&str; 3] = [".zsync-tmp", ".part", ".crdownload"];
 
@@ -16,31 +16,54 @@ pub enum Change {
     Failed(PathBuf, Error),
 }
 
+struct WatchedDirs {
+    in_place: Vec<PathBuf>,
+    moved_in: Vec<PathBuf>,
+}
+
 pub fn sync(dirs: &Dirs, report: &mut dyn FnMut(Change)) -> Result<(), Error> {
     let watched = watched_dirs(dirs)?;
     for item in list(dirs)? {
-        let is_watched = item.appimage.parent().is_some_and(|parent| watched.iter().any(|dir| dir == parent));
+        let is_watched = item.appimage.parent().is_some_and(|parent| {
+            watched
+                .in_place
+                .iter()
+                .chain(&watched.moved_in)
+                .any(|dir| dir == parent)
+        });
         if is_watched && !item.appimage.exists() {
             report(Change::Removed(remove(&item.id, dirs, true)?));
         }
     }
-    for dir in &watched {
-        let mut files = Vec::new();
-        for entry in fs::read_dir(dir)? {
-            files.push(entry?.path());
-        }
-        files.sort();
-        for file in files {
+    for dir in &watched.in_place {
+        for file in sorted_files(dir)? {
             integrate_file(&file, false, dirs, report)?;
+        }
+    }
+    for dir in &watched.moved_in {
+        for file in sorted_files(dir)? {
+            move_in(&file, dirs, report);
         }
     }
     Ok(())
 }
 
+fn sorted_files(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        files.push(entry?.path());
+    }
+    files.sort();
+    Ok(files)
+}
+
 pub fn watch(dirs: &Dirs, report: &mut dyn FnMut(Change)) -> Result<(), Error> {
     let mut inotify = Inotify::init()?;
     let mut watches = Vec::new();
-    for dir in watched_dirs(dirs)? {
+    let watched = watched_dirs(dirs)?;
+    let in_place = watched.in_place.into_iter().map(|dir| (dir, false));
+    let moved_in = watched.moved_in.into_iter().map(|dir| (dir, true));
+    for (dir, moves_in) in in_place.chain(moved_in) {
         let descriptor = inotify.watches().add(
             &dir,
             WatchMask::CLOSE_WRITE
@@ -50,14 +73,17 @@ pub fn watch(dirs: &Dirs, report: &mut dyn FnMut(Change)) -> Result<(), Error> {
                 | WatchMask::DELETE_SELF
                 | WatchMask::MOVE_SELF,
         )?;
-        watches.push((descriptor, dir));
+        watches.push((descriptor, dir, moves_in));
     }
     sync(dirs, report)?;
 
     let mut buffer = [0u8; 4096];
     loop {
         for event in inotify.read_events_blocking(&mut buffer)? {
-            let Some((_, dir)) = watches.iter().find(|(descriptor, _)| *descriptor == event.wd) else {
+            let Some((_, dir, moves_in)) = watches
+                .iter()
+                .find(|(descriptor, _, _)| *descriptor == event.wd)
+            else {
                 continue;
             };
             let gone = EventMask::DELETE_SELF | EventMask::MOVE_SELF | EventMask::IGNORED;
@@ -69,8 +95,15 @@ pub fn watch(dirs: &Dirs, report: &mut dyn FnMut(Change)) -> Result<(), Error> {
                 continue;
             }
             let file = dir.join(name);
-            if event.mask.intersects(EventMask::CLOSE_WRITE | EventMask::MOVED_TO) {
-                integrate_file(&file, true, dirs, report)?;
+            if event
+                .mask
+                .intersects(EventMask::CLOSE_WRITE | EventMask::MOVED_TO)
+            {
+                if *moves_in {
+                    move_in(&file, dirs, report);
+                } else {
+                    integrate_file(&file, true, dirs, report)?;
+                }
             } else if remove_integration(&file, dirs, report)? {
                 sync(dirs, report)?;
             }
@@ -78,15 +111,41 @@ pub fn watch(dirs: &Dirs, report: &mut dyn FnMut(Change)) -> Result<(), Error> {
     }
 }
 
-fn watched_dirs(dirs: &Dirs) -> io::Result<Vec<PathBuf>> {
-    let mut watched = Vec::new();
-    for dir in &dirs.watched {
+fn watched_dirs(dirs: &Dirs) -> io::Result<WatchedDirs> {
+    let in_place = canonical(std::iter::once(&dirs.appimages).chain(&dirs.extra_appimages))?;
+    let mut moved_in = canonical(dirs.watched.iter())?;
+    moved_in.retain(|dir| !in_place.contains(dir));
+    Ok(WatchedDirs { in_place, moved_in })
+}
+
+fn canonical<'a>(dirs: impl Iterator<Item = &'a PathBuf>) -> io::Result<Vec<PathBuf>> {
+    let mut canonical = Vec::new();
+    for dir in dirs {
         fs::create_dir_all(dir)?;
-        watched.push(fs::canonicalize(dir)?);
+        canonical.push(fs::canonicalize(dir)?);
     }
-    watched.sort();
-    watched.dedup();
-    Ok(watched)
+    canonical.sort();
+    canonical.dedup();
+    Ok(canonical)
+}
+
+fn is_complete_appimage(file: &Path) -> bool {
+    let name = file.file_name().unwrap().to_string_lossy();
+    !name.starts_with('.')
+        && !PARTIAL_DOWNLOAD_SUFFIXES
+            .iter()
+            .any(|suffix| name.ends_with(suffix))
+        && matches!(appimage_type(file), Ok(Some(_)))
+}
+
+fn move_in(file: &Path, dirs: &Dirs, report: &mut dyn FnMut(Change)) {
+    if !is_complete_appimage(file) {
+        return;
+    }
+    match integrate(file, dirs) {
+        Ok(integrated) => report(Change::Integrated(integrated)),
+        Err(error) => report(Change::Failed(file.to_path_buf(), error)),
+    }
 }
 
 fn integrate_file(
@@ -95,11 +154,7 @@ fn integrate_file(
     dirs: &Dirs,
     report: &mut dyn FnMut(Change),
 ) -> Result<(), Error> {
-    let name = file.file_name().unwrap().to_string_lossy();
-    if name.starts_with('.')
-        || PARTIAL_DOWNLOAD_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
-        || !matches!(appimage_type(file), Ok(Some(_)))
-    {
+    if !is_complete_appimage(file) {
         return Ok(());
     }
     let current = list(dirs)?.into_iter().find(|item| item.appimage == file);

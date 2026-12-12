@@ -11,7 +11,7 @@ ApplicationWindow {
     readonly property var settings: backend.settings === "" ? null : JSON.parse(backend.settings)
 
     width: pending ? 560 : 760
-    height: pending ? 280 : 520
+    height: pending ? 280 : 680
     minimumWidth: 480
     minimumHeight: 240
     visible: true
@@ -303,7 +303,7 @@ ApplicationWindow {
     SettingsDialog {
         id: settingsDialog
 
-        onAccepted: backend.saveSettings(appimageDir, JSON.stringify(watchDirs), watchService, updateTimer)
+        onAccepted: backend.saveSettings(appimageDir, JSON.stringify(extraAppimageDirs), JSON.stringify(watchDirs), watchService, updateTimer)
     }
 
     Dialog {

@@ -43,6 +43,7 @@ pub mod qobject {
         fn save_settings(
             self: Pin<&mut Self>,
             appimage_dir: &QString,
+            extra_appimage_dirs: &QString,
             watch_dirs: &QString,
             watch_service: bool,
             update_timer: bool,
@@ -106,7 +107,9 @@ impl qobject::Backend {
             Ok(dirs) => self.as_mut().use_dirs(dirs),
             Err(error) => return self.show_status(error),
         }
-        let file = std::env::args_os().skip(1).find(|argument| !argument.to_string_lossy().starts_with('-'));
+        let file = std::env::args_os()
+            .skip(1)
+            .find(|argument| !argument.to_string_lossy().starts_with('-'));
         if let Some(file) = file {
             self.as_mut().open_file(PathBuf::from(file));
         }
@@ -145,7 +148,10 @@ impl qobject::Backend {
         match remove(&id, &dirs, keep_file) {
             Ok(removed) => {
                 self.as_mut().rust_mut().update_states.remove(&id);
-                self.as_mut().show_status(format!("Removed {}", removed.name.as_deref().unwrap_or(&id)));
+                self.as_mut().show_status(format!(
+                    "Removed {}",
+                    removed.name.as_deref().unwrap_or(&id)
+                ));
             }
             Err(error) => self.as_mut().show_status(error),
         }
@@ -154,7 +160,10 @@ impl qobject::Backend {
 
     pub fn launch_app(mut self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
-        let Some(item) = self.as_mut().items().and_then(|items| items.into_iter().find(|item| item.id == id))
+        let Some(item) = self
+            .as_mut()
+            .items()
+            .and_then(|items| items.into_iter().find(|item| item.id == id))
         else {
             return;
         };
@@ -164,11 +173,16 @@ impl qobject::Backend {
     }
 
     pub fn integrate_pending(mut self: Pin<&mut Self>, run: bool) -> bool {
-        let (Some(file), Some(dirs)) = (self.rust().pending_file.clone(), self.rust().dirs.clone()) else {
+        let (Some(file), Some(dirs)) = (self.rust().pending_file.clone(), self.rust().dirs.clone())
+        else {
             return false;
         };
         let replaces = self.rust().pending_replaces;
-        let result = if replaces { replace(&file, &dirs) } else { integrate(&file, &dirs) };
+        let result = if replaces {
+            replace(&file, &dirs)
+        } else {
+            integrate(&file, &dirs)
+        };
         let integrated = match result {
             Ok(integrated) => integrated,
             Err(error) => {
@@ -178,9 +192,13 @@ impl qobject::Backend {
         };
         let done = if replaces { "Replaced" } else { "Integrated" };
         if run && let Err(error) = run_appimage(&integrated.appimage) {
-            self.as_mut().show_status(format!("{done}, but cannot start it: {error}"));
+            self.as_mut()
+                .show_status(format!("{done}, but cannot start it: {error}"));
         } else {
-            self.as_mut().show_status(format!("{done} {}", integrated.name.as_deref().unwrap_or(&integrated.id)));
+            self.as_mut().show_status(format!(
+                "{done} {}",
+                integrated.name.as_deref().unwrap_or(&integrated.id)
+            ));
         }
         self.as_mut().rust_mut().pending_file = None;
         self.as_mut().set_pending(QString::default());
@@ -204,6 +222,7 @@ impl qobject::Backend {
     pub fn save_settings(
         mut self: Pin<&mut Self>,
         appimage_dir: &QString,
+        extra_appimage_dirs: &QString,
         watch_dirs: &QString,
         watch_service: bool,
         update_timer: bool,
@@ -212,6 +231,8 @@ impl qobject::Backend {
             return false;
         };
         dirs.appimages = PathBuf::from(appimage_dir.to_string());
+        dirs.extra_appimages =
+            serde_json::from_str(&extra_appimage_dirs.to_string()).unwrap_or_default();
         dirs.watched = serde_json::from_str(&watch_dirs.to_string()).unwrap_or_default();
         if let Err(error) = dirs.save() {
             self.show_status(error);
@@ -224,7 +245,9 @@ impl qobject::Backend {
         }
         match watch_switched.and(set_unit_enabled(UPDATE_TIMER, update_timer)) {
             Ok(_) => self.as_mut().show_status("Settings saved"),
-            Err(error) => self.as_mut().show_status(format!("Settings saved, but {error}")),
+            Err(error) => self
+                .as_mut()
+                .show_status(format!("Settings saved, but {error}")),
         }
         self.refresh();
         true
@@ -250,16 +273,24 @@ impl qobject::Backend {
         if items.iter().any(|item| item.appimage == file) {
             match run_appimage(&file) {
                 Ok(()) => std::process::exit(0),
-                Err(error) => return self.show_status(format!("Cannot start {}: {error}", file.display())),
+                Err(error) => {
+                    return self.show_status(format!("Cannot start {}: {error}", file.display()));
+                }
             }
         }
-        let filename = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let filename = file
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
         let mut replaces = false;
         let pending = match inspect(&file) {
             Ok(info) => {
-                let integrated = items
-                    .iter()
-                    .find(|item| item.desktop_file.file_name().is_some_and(|name| name == info.desktop_file.as_str()));
+                let integrated = items.iter().find(|item| {
+                    item.desktop_file
+                        .file_name()
+                        .is_some_and(|name| name == info.desktop_file.as_str())
+                });
                 replaces = integrated.is_some();
                 json!({
                     "file": file.to_string_lossy(),
@@ -289,6 +320,7 @@ impl qobject::Backend {
     fn use_dirs(mut self: Pin<&mut Self>, dirs: Dirs) {
         let settings = json!({
             "appimageDir": dirs.appimages.to_string_lossy(),
+            "extraAppimageDirs": dirs.extra_appimages.iter().map(|dir| dir.to_string_lossy()).collect::<Vec<_>>(),
             "watchDirs": dirs.watched.iter().map(|dir| dir.to_string_lossy()).collect::<Vec<_>>(),
         });
         self.as_mut().rust_mut().dirs = Some(dirs);
@@ -330,7 +362,8 @@ mod update {
                 return;
             };
             for item in &items {
-                self.as_mut().set_update_state(&item.id, "Checking for updates...", false);
+                self.as_mut()
+                    .set_update_state(&item.id, "Checking for updates...", false);
             }
             self.as_mut().set_busy(true);
             self.as_mut().refresh();
@@ -340,7 +373,11 @@ mod update {
                 for item in items {
                     let (text, available) = match check(&item) {
                         Ok(Some(update)) => (
-                            format!("Update available: {} ({:.1} MB)", update.filename, update.size as f64 / 1e6),
+                            format!(
+                                "Update available: {} ({:.1} MB)",
+                                update.filename,
+                                update.size as f64 / 1e6
+                            ),
                             true,
                         ),
                         Ok(None) => ("Up to date".to_string(), false),
@@ -350,7 +387,9 @@ mod update {
                         Err(error) => (format!("Update check failed: {error}"), false),
                     };
                     let _ = qt_thread.queue(move |mut backend| {
-                        backend.as_mut().set_update_state(&item.id, &text, available);
+                        backend
+                            .as_mut()
+                            .set_update_state(&item.id, &text, available);
                         backend.refresh();
                     });
                 }
@@ -363,7 +402,10 @@ mod update {
             let Some(dirs) = self.rust().dirs.clone() else {
                 return;
             };
-            let Some(item) = self.as_mut().items().and_then(|items| items.into_iter().find(|item| item.id == id))
+            let Some(item) = self
+                .as_mut()
+                .items()
+                .and_then(|items| items.into_iter().find(|item| item.id == id))
             else {
                 return;
             };
@@ -388,11 +430,21 @@ mod update {
                     match result {
                         Ok(Some(updated)) => {
                             let version = updated.version.as_deref().unwrap_or("a new version");
-                            backend.as_mut().set_update_state(&updated.id, &format!("Updated to {version}"), false);
+                            backend.as_mut().set_update_state(
+                                &updated.id,
+                                &format!("Updated to {version}"),
+                                false,
+                            );
                             backend.as_mut().show_status("");
                         }
-                        Ok(None) => backend.as_mut().set_update_state(&item.id, "Up to date", false),
-                        Err(error) => backend.as_mut().show_status(format!("Update failed: {error}")),
+                        Ok(None) => {
+                            backend
+                                .as_mut()
+                                .set_update_state(&item.id, "Up to date", false)
+                        }
+                        Err(error) => backend
+                            .as_mut()
+                            .show_status(format!("Update failed: {error}")),
                     }
                     backend.as_mut().set_busy(false);
                     backend.refresh();
@@ -401,7 +453,10 @@ mod update {
         }
 
         fn set_update_state(self: Pin<&mut Self>, id: &str, text: &str, available: bool) {
-            let state = UpdateState { text: text.to_string(), available };
+            let state = UpdateState {
+                text: text.to_string(),
+                available,
+            };
             self.rust_mut().update_states.insert(id.to_string(), state);
         }
     }
@@ -432,11 +487,18 @@ fn run_appimage(path: &Path) -> io::Result<()> {
 }
 
 fn restart_watch_service() {
-    let _ = Command::new("systemctl").args(["--user", "try-restart", WATCH_SERVICE]).stderr(Stdio::null()).status();
+    let _ = Command::new("systemctl")
+        .args(["--user", "try-restart", WATCH_SERVICE])
+        .stderr(Stdio::null())
+        .status();
 }
 
 fn unit_enabled(unit: &str) -> Option<bool> {
-    let output = Command::new("systemctl").args(["--user", "is-enabled", unit]).stderr(Stdio::null()).output().ok()?;
+    let output = Command::new("systemctl")
+        .args(["--user", "is-enabled", unit])
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
     parse_enabled(&String::from_utf8_lossy(&output.stdout))
 }
 
@@ -458,7 +520,11 @@ fn set_unit_enabled(unit: &str, enabled: bool) -> Result<bool, String> {
         .args(["--user", action, "--now", unit])
         .output()
         .map_err(|error| failed(&error.to_string()))?;
-    if output.status.success() { Ok(true) } else { Err(failed(String::from_utf8_lossy(&output.stderr).trim())) }
+    if output.status.success() {
+        Ok(true)
+    } else {
+        Err(failed(String::from_utf8_lossy(&output.stderr).trim()))
+    }
 }
 
 fn file_url(path: &Path) -> String {
@@ -485,7 +551,11 @@ fn base64(data: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut encoded = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
-        let bytes = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let bytes = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
         let group = u32::from(bytes[0]) << 16 | u32::from(bytes[1]) << 8 | u32::from(bytes[2]);
         for index in 0..4 {
             if index <= chunk.len() {
@@ -523,7 +593,13 @@ mod tests {
 
     #[test]
     fn escapes_file_urls() {
-        assert_eq!(file_url(Path::new("/icons/GitHub Copilot.png")), "file:///icons/GitHub%20Copilot.png");
-        assert_eq!(file_url(Path::new("/icons/50%#1?.png")), "file:///icons/50%25%231%3F.png");
+        assert_eq!(
+            file_url(Path::new("/icons/GitHub Copilot.png")),
+            "file:///icons/GitHub%20Copilot.png"
+        );
+        assert_eq!(
+            file_url(Path::new("/icons/50%#1?.png")),
+            "file:///icons/50%25%231%3F.png"
+        );
     }
 }

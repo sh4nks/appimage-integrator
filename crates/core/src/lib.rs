@@ -59,7 +59,11 @@ impl fmt::Display for Error {
             Error::MissingDesktopEntry => write!(f, "no desktop entry in the AppImage root"),
             Error::AlreadyIntegrated(id) => write!(f, "already integrated as {id}"),
             Error::DesktopEntryConflict(path) => {
-                write!(f, "{} exists and was not created by appimage-integrator", path.display())
+                write!(
+                    f,
+                    "{} exists and was not created by appimage-integrator",
+                    path.display()
+                )
             }
             Error::DestinationExists(path) => write!(f, "{} already exists", path.display()),
             Error::NotIntegrated(id) => write!(f, "no integrated AppImage with id {id}"),
@@ -67,7 +71,9 @@ impl fmt::Display for Error {
             Error::NoHomeDir => write!(f, "cannot determine the home directory"),
             Error::Config(path, message) => write!(f, "{}: {message}", path.display()),
             Error::NoUpdateInfo => write!(f, "no update information embedded"),
-            Error::UnsupportedUpdateInfo(info) => write!(f, "unsupported update information: {info}"),
+            Error::UnsupportedUpdateInfo(info) => {
+                write!(f, "unsupported update information: {info}")
+            }
             Error::Update(message) => write!(f, "{message}"),
         }
     }
@@ -154,7 +160,11 @@ pub fn inspect(path: &Path) -> Result<AppImageInfo, Error> {
     let icon = find_icon(&fs, icon_name)?;
 
     Ok(AppImageInfo {
-        desktop_file: desktop_path.file_name().unwrap().to_string_lossy().into_owned(),
+        desktop_file: desktop_path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned(),
         desktop_entry,
         icon,
         update_info,
@@ -192,7 +202,11 @@ fn find_icon(fs: &FilesystemReader, name: Option<&str>) -> Result<Option<Icon>, 
 
     for candidate in candidates {
         if let Some((path, data)) = read_file(fs, &candidate, MAX_ICON_SIZE)? {
-            return Ok(Some(Icon { path, extension: icon_extension(&data), data }));
+            return Ok(Some(Icon {
+                path,
+                extension: icon_extension(&data),
+                data,
+            }));
         }
     }
     Ok(None)
@@ -219,7 +233,10 @@ fn hicolor_icons(fs: &FilesystemReader, name: &str) -> (Option<PathBuf>, Option<
         if size == "scalable" && file == svg_name.as_str() {
             scalable = Some(node.fullpath.clone());
         } else if file == png_name.as_str()
-            && let Some(width) = size.split('x').next().and_then(|width| width.parse::<u32>().ok())
+            && let Some(width) = size
+                .split('x')
+                .next()
+                .and_then(|width| width.parse::<u32>().ok())
             && largest_png.as_ref().is_none_or(|(best, _)| width > *best)
         {
             largest_png = Some((width, node.fullpath.clone()));

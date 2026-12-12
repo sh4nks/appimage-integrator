@@ -16,8 +16,18 @@ fn integrates_lists_and_removes() {
     assert_eq!(integrated.name.as_deref(), Some("Example App"));
     assert_eq!(integrated.version.as_deref(), Some("1.2.3"));
     assert!(!source.exists());
-    assert_eq!(integrated.appimage.parent(), Some(fs::canonicalize(&dirs.appimages).unwrap().as_path()));
-    assert_eq!(fs::metadata(&integrated.appimage).unwrap().permissions().mode() & 0o111, 0o111);
+    assert_eq!(
+        integrated.appimage.parent(),
+        Some(fs::canonicalize(&dirs.appimages).unwrap().as_path())
+    );
+    assert_eq!(
+        fs::metadata(&integrated.appimage)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o111,
+        0o111
+    );
 
     let icon = integrated.icon.clone().unwrap();
     assert_eq!(icon, dirs.icons.join("example.png"));
@@ -66,13 +76,25 @@ fn refuses_duplicates_and_conflicts() {
     integrate(&example("first.AppImage"), &dirs).unwrap();
 
     let second = example("second.AppImage");
-    assert!(matches!(integrate(&second, &dirs), Err(Error::AlreadyIntegrated(id)) if id == "example"));
+    assert!(
+        matches!(integrate(&second, &dirs), Err(Error::AlreadyIntegrated(id)) if id == "example")
+    );
     assert!(second.exists());
 
     remove("example", &dirs, false).unwrap();
-    fs::write(dirs.desktop_entries.join("example.desktop"), "[Desktop Entry]\nName=Foreign\n").unwrap();
-    assert!(matches!(integrate(&second, &dirs), Err(Error::DesktopEntryConflict(_))));
-    assert!(matches!(remove("example", &dirs, false), Err(Error::NotIntegrated(_))));
+    fs::write(
+        dirs.desktop_entries.join("example.desktop"),
+        "[Desktop Entry]\nName=Foreign\n",
+    )
+    .unwrap();
+    assert!(matches!(
+        integrate(&second, &dirs),
+        Err(Error::DesktopEntryConflict(_))
+    ));
+    assert!(matches!(
+        remove("example", &dirs, false),
+        Err(Error::NotIntegrated(_))
+    ));
     assert!(dirs.desktop_entries.join("example.desktop").exists());
 }
 
@@ -82,7 +104,10 @@ fn refuses_to_overwrite_an_existing_file_in_the_appimage_dir() {
     let source = example("destination.AppImage");
     fs::create_dir_all(&dirs.appimages).unwrap();
     fs::write(dirs.appimages.join(source.file_name().unwrap()), "other").unwrap();
-    assert!(matches!(integrate(&source, &dirs), Err(Error::DestinationExists(_))));
+    assert!(matches!(
+        integrate(&source, &dirs),
+        Err(Error::DestinationExists(_))
+    ));
     assert!(source.exists());
 }
 
@@ -135,21 +160,35 @@ fn replace_leaves_unrelated_files_and_foreign_entries_alone() {
     let source = example_version("replace-conflict-new.AppImage", "2.0.0");
     let occupied = dirs.appimages.join("replace-conflict-new.AppImage");
     fs::write(&occupied, "other").unwrap();
-    assert!(matches!(replace(&source, &dirs), Err(Error::DestinationExists(_))));
+    assert!(matches!(
+        replace(&source, &dirs),
+        Err(Error::DestinationExists(_))
+    ));
     assert!(source.exists());
     assert!(old.appimage.exists());
     assert_eq!(fs::read_to_string(&occupied).unwrap(), "other");
 
     remove("example", &dirs, false).unwrap();
-    fs::write(dirs.desktop_entries.join("example.desktop"), "[Desktop Entry]\nName=Foreign\n").unwrap();
-    assert!(matches!(replace(&source, &dirs), Err(Error::DesktopEntryConflict(_))));
+    fs::write(
+        dirs.desktop_entries.join("example.desktop"),
+        "[Desktop Entry]\nName=Foreign\n",
+    )
+    .unwrap();
+    assert!(matches!(
+        replace(&source, &dirs),
+        Err(Error::DesktopEntryConflict(_))
+    ));
 }
 
 #[test]
 fn integrating_the_integrated_path_again_refreshes_the_entry() {
     let dirs = dirs("refresh-dirs");
     let old = integrate(&example("refresh.AppImage"), &dirs).unwrap();
-    fs::rename(example_version("refresh-rebuilt.AppImage", "2.0.0"), &old.appimage).unwrap();
+    fs::rename(
+        example_version("refresh-rebuilt.AppImage", "2.0.0"),
+        &old.appimage,
+    )
+    .unwrap();
 
     let new = integrate(&old.appimage, &dirs).unwrap();
     assert_eq!(new.appimage, old.appimage);

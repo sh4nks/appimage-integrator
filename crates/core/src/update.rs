@@ -22,7 +22,12 @@ pub struct Update {
 #[derive(Debug, PartialEq)]
 enum Source {
     Zsync(String),
-    GithubReleases { owner: String, repo: String, tag: String, pattern: String },
+    GithubReleases {
+        owner: String,
+        repo: String,
+        tag: String,
+        pattern: String,
+    },
 }
 
 #[derive(Deserialize)]
@@ -37,7 +42,9 @@ struct Asset {
 }
 
 pub fn check(item: &Integrated) -> Result<Option<Update>, Error> {
-    let info = inspect(&item.appimage)?.update_info.ok_or(Error::NoUpdateInfo)?;
+    let info = inspect(&item.appimage)?
+        .update_info
+        .ok_or(Error::NoUpdateInfo)?;
     let source = parse_source(&info)?;
     let plain_http_allowed = matches!(&source, Source::Zsync(url) if is_loopback(url));
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -72,7 +79,13 @@ pub fn check(item: &Integrated) -> Result<Option<Update>, Error> {
         .into_owned();
     let base_url = control_url.split(['?', '#']).next().unwrap();
     let base_url = base_url[..=base_url.rfind('/').unwrap()].to_string();
-    Ok(Some(Update { filename, size: control.length, control, base_url, client }))
+    Ok(Some(Update {
+        filename,
+        size: control.length,
+        control,
+        base_url,
+        client,
+    }))
 }
 
 pub fn apply(
@@ -87,11 +100,17 @@ pub fn apply(
         return Err(Error::DestinationExists(target));
     }
 
-    let mut assembly =
-        ZsyncAssembly::with_client(update.control, &target, Some(&update.base_url), update.client)
-            .map_err(failed)?;
+    let mut assembly = ZsyncAssembly::with_client(
+        update.control,
+        &target,
+        Some(&update.base_url),
+        update.client,
+    )
+    .map_err(failed)?;
     assembly.set_progress_callback(progress);
-    assembly.submit_source_file(&item.appimage).map_err(failed)?;
+    assembly
+        .submit_source_file(&item.appimage)
+        .map_err(failed)?;
     while assembly.download_missing_blocks().map_err(failed)? > 0 {}
     assembly.complete().map_err(failed)?;
 
@@ -132,11 +151,22 @@ fn parse_source(info: &str) -> Result<Source, Error> {
 fn control_url(source: &Source, agent: &ureq::Agent) -> Result<String, Error> {
     let (owner, repo, tag, pattern) = match source {
         Source::Zsync(url) => return Ok(url.clone()),
-        Source::GithubReleases { owner, repo, tag, pattern } => (owner, repo, tag, pattern),
+        Source::GithubReleases {
+            owner,
+            repo,
+            tag,
+            pattern,
+        } => (owner, repo, tag, pattern),
     };
-    let release = if tag == "latest" { "latest".to_string() } else { format!("tags/{tag}") };
+    let release = if tag == "latest" {
+        "latest".to_string()
+    } else {
+        format!("tags/{tag}")
+    };
     let release: Release = agent
-        .get(format!("{GITHUB_API}/repos/{owner}/{repo}/releases/{release}"))
+        .get(format!(
+            "{GITHUB_API}/repos/{owner}/{repo}/releases/{release}"
+        ))
         .header("Accept", "application/vnd.github+json")
         .call()
         .map_err(failed)?
@@ -159,7 +189,9 @@ fn is_url_safe(part: &str) -> bool {
     !part.is_empty()
         && part != "."
         && part != ".."
-        && part.chars().all(|character| character.is_ascii_alphanumeric() || "._-+".contains(character))
+        && part
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "._-+".contains(character))
 }
 
 fn is_loopback(url: &str) -> bool {
@@ -167,7 +199,9 @@ fn is_loopback(url: &str) -> bool {
         return false;
     };
     let authority = rest.split('/').next().unwrap();
-    let host = authority.rsplit_once(':').map_or(authority, |(host, _)| host);
+    let host = authority
+        .rsplit_once(':')
+        .map_or(authority, |(host, _)| host);
     matches!(host, "127.0.0.1" | "localhost" | "[::1]")
 }
 
@@ -221,13 +255,22 @@ mod tests {
 
     #[test]
     fn matches_release_file_patterns() {
-        assert!(glob_matches("App-*x86_64.AppImage.zsync", "App-1.2.3-x86_64.AppImage.zsync"));
+        assert!(glob_matches(
+            "App-*x86_64.AppImage.zsync",
+            "App-1.2.3-x86_64.AppImage.zsync"
+        ));
         assert!(glob_matches("App-*-*.zsync", "App-1.2-x86_64.zsync"));
         assert!(glob_matches("*", "anything"));
         assert!(glob_matches("exact.zsync", "exact.zsync"));
         assert!(!glob_matches("exact.zsync", "exact.zsync.sig"));
-        assert!(!glob_matches("App-*x86_64.AppImage.zsync", "App-1.2.3-aarch64.AppImage.zsync"));
-        assert!(!glob_matches("App-*x86_64.AppImage.zsync", "App-1.2.3-x86_64.AppImage"));
+        assert!(!glob_matches(
+            "App-*x86_64.AppImage.zsync",
+            "App-1.2.3-aarch64.AppImage.zsync"
+        ));
+        assert!(!glob_matches(
+            "App-*x86_64.AppImage.zsync",
+            "App-1.2.3-x86_64.AppImage"
+        ));
         assert!(!glob_matches("a*a", "a"));
     }
 

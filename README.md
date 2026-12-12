@@ -3,6 +3,9 @@
 Integrates AppImages into the desktop by using a watcher and/or a GUI.
 Inspired by AppImageLauncher and go-appimage.
 
+![Main window](docs/screenshot-main.png)
+![Settings](docs/screenshot-settings.png)
+
 ## Install
 
 - Arch: PKGBUILDs in [dist/arch](dist/arch) or via the [AUR](https://aur.archlinux.org/packages/appimage-integrator)
@@ -45,8 +48,19 @@ The GUI edits the same file under Settings and rewrites it without comments.
 
 ```toml
 appimage_dir = "~/Applications"
-watch_dirs = ["~/Applications", "~/Games/AppImages"]
+extra_appimage_dirs = ["~/Games/AppImages"]
+watch_dirs = ["~/Downloads"]
 ```
+
+- `appimage_dir`: the applications folder. Integrating an AppImage moves it here.
+- `extra_appimage_dirs`: other application folders. AppImages in them are integrated where they are. Optional.
+- `watch_dirs`: watched folders. AppImages dropped into them are moved to `appimage_dir` and integrated. Optional.
+
+`sync`, `watch` and the background service cover all three. Deleting an integrated AppImage removes its launcher
+entry. A second version of an integrated app is left where it is and reported.
+
+Up to v0.3.0, `watch_dirs` listed folders whose AppImages stayed in place. Rename the key to
+`extra_appimage_dirs` to keep that behaviour.
 
 ## License
 

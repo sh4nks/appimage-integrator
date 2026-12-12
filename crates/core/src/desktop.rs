@@ -37,9 +37,11 @@ pub fn rewrite(entry: &str, appimage: &str, icon: Option<&str>) -> String {
             _ => ("", ""),
         };
         match key {
-            "Exec" => {
-                output.push_str(&format!("Exec={}{}\n", exec_quote(appimage), exec_arguments(value)))
-            }
+            "Exec" => output.push_str(&format!(
+                "Exec={}{}\n",
+                exec_quote(appimage),
+                exec_arguments(value)
+            )),
             "TryExec" | APPIMAGE_KEY if in_main_group => {}
             "Icon" if in_main_group && icon.is_some() => {}
             _ => {
@@ -134,16 +136,30 @@ Icon=action-icon
 
     #[test]
     fn keeps_icon_when_none_was_extracted_and_handles_bare_exec() {
-        let rewritten = rewrite("[Desktop Entry]\nIcon=example\nExec=example\n", "/a.AppImage", None);
+        let rewritten = rewrite(
+            "[Desktop Entry]\nIcon=example\nExec=example\n",
+            "/a.AppImage",
+            None,
+        );
         assert_eq!(value(&rewritten, "Icon"), Some("example"));
         assert_eq!(value(&rewritten, "Exec"), Some("\"/a.AppImage\""));
     }
 
     #[test]
     fn quotes_special_characters_in_the_path() {
-        let rewritten = rewrite("[Desktop Entry]\nExec=app %f\n", "/my apps/50% $off.AppImage", None);
-        assert_eq!(value(&rewritten, "Exec"), Some("\"/my apps/50%% \\\\$off.AppImage\" %f"));
-        assert_eq!(value(&rewritten, "TryExec"), Some("/my apps/50% $off.AppImage"));
+        let rewritten = rewrite(
+            "[Desktop Entry]\nExec=app %f\n",
+            "/my apps/50% $off.AppImage",
+            None,
+        );
+        assert_eq!(
+            value(&rewritten, "Exec"),
+            Some("\"/my apps/50%% \\\\$off.AppImage\" %f")
+        );
+        assert_eq!(
+            value(&rewritten, "TryExec"),
+            Some("/my apps/50% $off.AppImage")
+        );
     }
 
     const ENTRY: &str = "\

@@ -28,13 +28,20 @@ pub fn payload_offset(header: &Header) -> u64 {
     table.offset.saturating_add(table.entry_size * table.count)
 }
 
-pub fn section(file: &mut File, header: &Header, name: &str, limit: u64) -> io::Result<Option<Vec<u8>>> {
+pub fn section(
+    file: &mut File,
+    header: &Header,
+    name: &str,
+    limit: u64,
+) -> io::Result<Option<Vec<u8>>> {
     let table = section_table(header);
     let (_, names_offset, names_size) = read_entry(file, &table, table.names_index)?;
     let names = read_at(file, names_offset, names_size.min(MAX_SECTION_NAMES_SIZE))?;
     for index in 0..table.count {
         let (name_offset, offset, size) = read_entry(file, &table, index)?;
-        let entry_name = names.get(name_offset as usize..).and_then(|rest| rest.split(|byte| *byte == 0).next());
+        let entry_name = names
+            .get(name_offset as usize..)
+            .and_then(|rest| rest.split(|byte| *byte == 0).next());
         if entry_name == Some(name.as_bytes()) {
             return read_at(file, offset, size.min(limit)).map(Some);
         }
@@ -66,13 +73,19 @@ fn section_table(header: &Header) -> SectionTable {
 fn read_entry(file: &mut File, table: &SectionTable, index: u64) -> io::Result<(u32, u64, u64)> {
     let mut entry = [0u8; 64];
     let length = if table.is_64_bit { 64 } else { 40 };
-    file.seek(SeekFrom::Start(table.offset.saturating_add(index * table.entry_size)))?;
+    file.seek(SeekFrom::Start(
+        table.offset.saturating_add(index * table.entry_size),
+    ))?;
     file.read_exact(&mut entry[..length])?;
     let name_offset = u32_at(&entry, 0);
     if table.is_64_bit {
         Ok((name_offset, u64_at(&entry, 0x18), u64_at(&entry, 0x20)))
     } else {
-        Ok((name_offset, u64::from(u32_at(&entry, 0x10)), u64::from(u32_at(&entry, 0x14))))
+        Ok((
+            name_offset,
+            u64::from(u32_at(&entry, 0x10)),
+            u64::from(u32_at(&entry, 0x14)),
+        ))
     }
 }
 

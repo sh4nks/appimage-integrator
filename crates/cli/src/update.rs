@@ -48,7 +48,10 @@ pub fn command(id: Option<&str>, check_only: bool, notify: bool, dirs: &Dirs) ->
         send_notification(&available)?;
     }
     if failures > 0 {
-        return Err(Error::Update(format!("{failures} of {} failed", items.len())));
+        return Err(Error::Update(format!(
+            "{failures} of {} failed",
+            items.len()
+        )));
     }
     Ok(())
 }
@@ -59,7 +62,10 @@ fn update_one(item: &Integrated, check_only: bool, dirs: &Dirs) -> Result<Outcom
     };
     let megabytes = update.size as f64 / 1e6;
     if check_only {
-        return Ok(Outcome::Available(format!("{} ({megabytes:.1} MB)", update.filename)));
+        return Ok(Outcome::Available(format!(
+            "{} ({megabytes:.1} MB)",
+            update.filename
+        )));
     }
 
     let show_progress = std::io::stderr().is_terminal();

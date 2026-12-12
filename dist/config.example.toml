@@ -1,9 +1,12 @@
 # Copy to ~/.config/appimage-integrator/config.toml
 # Paths must be absolute or start with ~/
 
-# Where the integrate command moves AppImages to.
+# The applications directory. Integrating an AppImage moves it here.
 appimage_dir = "~/Applications"
 
-# Directories covered by the sync and watch commands. AppImages found here are
-# integrated where they are and never moved. Defaults to appimage_dir only.
-watch_dirs = ["~/Applications", "~/Games/AppImages"]
+# Other application directories. AppImages in them are integrated where they are.
+extra_appimage_dirs = ["~/Games/AppImages"]
+
+# Watched directories. AppImages dropped into them are moved to appimage_dir
+# and integrated.
+watch_dirs = ["~/Downloads"]

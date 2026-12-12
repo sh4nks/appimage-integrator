@@ -20,11 +20,17 @@ fn detects_types() {
 
 #[test]
 fn reads_embedded_update_information() {
-    let with_info = appimage_bytes("gh-releases-zsync|owner|repo|latest|App-*.AppImage.zsync", |squashfs| {
-        push_file(squashfs, "example.desktop", DESKTOP_ENTRY.as_bytes());
-    });
+    let with_info = appimage_bytes(
+        "gh-releases-zsync|owner|repo|latest|App-*.AppImage.zsync",
+        |squashfs| {
+            push_file(squashfs, "example.desktop", DESKTOP_ENTRY.as_bytes());
+        },
+    );
     let info = inspect(&write_fixture("update-info", &with_info)).unwrap();
-    assert_eq!(info.update_info.as_deref(), Some("gh-releases-zsync|owner|repo|latest|App-*.AppImage.zsync"));
+    assert_eq!(
+        info.update_info.as_deref(),
+        Some("gh-releases-zsync|owner|repo|latest|App-*.AppImage.zsync")
+    );
 
     let without_info = appimage("no-update-info", |squashfs| {
         push_file(squashfs, "example.desktop", DESKTOP_ENTRY.as_bytes());
@@ -53,10 +59,18 @@ fn follows_symlinks_for_desktop_entry_and_dir_icon() {
     let path = appimage("symlinks", |squashfs| {
         let header = NodeHeader::default();
         squashfs.push_dir_all("usr/share/icons", header).unwrap();
-        push_file(squashfs, "usr/share/example.desktop", DESKTOP_ENTRY.as_bytes());
+        push_file(
+            squashfs,
+            "usr/share/example.desktop",
+            DESKTOP_ENTRY.as_bytes(),
+        );
         push_file(squashfs, "usr/share/icons/app.svg", b"<svg/>");
-        squashfs.push_symlink("usr/share/example.desktop", "example.desktop", header).unwrap();
-        squashfs.push_symlink("usr/share/icons/../icons/app.svg", ".DirIcon", header).unwrap();
+        squashfs
+            .push_symlink("usr/share/example.desktop", "example.desktop", header)
+            .unwrap();
+        squashfs
+            .push_symlink("usr/share/icons/../icons/app.svg", ".DirIcon", header)
+            .unwrap();
     });
     let info = inspect(&path).unwrap();
     assert_eq!(info.name(), Some("Example App"));
@@ -69,26 +83,60 @@ fn follows_symlinks_for_desktop_entry_and_dir_icon() {
 fn prefers_scalable_then_largest_hicolor_icon() {
     let header = NodeHeader::default();
     let with_png_sizes = appimage("hicolor-png", |squashfs| {
-        squashfs.push_dir_all("usr/share/icons/hicolor/64x64/apps", header).unwrap();
-        squashfs.push_dir_all("usr/share/icons/hicolor/256x256/apps", header).unwrap();
+        squashfs
+            .push_dir_all("usr/share/icons/hicolor/64x64/apps", header)
+            .unwrap();
+        squashfs
+            .push_dir_all("usr/share/icons/hicolor/256x256/apps", header)
+            .unwrap();
         push_file(squashfs, "example.desktop", DESKTOP_ENTRY.as_bytes());
         push_file(squashfs, "example.png", PNG);
-        push_file(squashfs, "usr/share/icons/hicolor/64x64/apps/example.png", PNG);
-        push_file(squashfs, "usr/share/icons/hicolor/256x256/apps/example.png", PNG);
-        push_file(squashfs, "usr/share/icons/hicolor/256x256/apps/other.png", PNG);
+        push_file(
+            squashfs,
+            "usr/share/icons/hicolor/64x64/apps/example.png",
+            PNG,
+        );
+        push_file(
+            squashfs,
+            "usr/share/icons/hicolor/256x256/apps/example.png",
+            PNG,
+        );
+        push_file(
+            squashfs,
+            "usr/share/icons/hicolor/256x256/apps/other.png",
+            PNG,
+        );
     });
     let icon = inspect(&with_png_sizes).unwrap().icon.unwrap();
-    assert_eq!(icon.path, Path::new("/usr/share/icons/hicolor/256x256/apps/example.png"));
+    assert_eq!(
+        icon.path,
+        Path::new("/usr/share/icons/hicolor/256x256/apps/example.png")
+    );
 
     let with_scalable = appimage("hicolor-svg", |squashfs| {
-        squashfs.push_dir_all("usr/share/icons/hicolor/512x512/apps", header).unwrap();
-        squashfs.push_dir_all("usr/share/icons/hicolor/scalable/apps", header).unwrap();
+        squashfs
+            .push_dir_all("usr/share/icons/hicolor/512x512/apps", header)
+            .unwrap();
+        squashfs
+            .push_dir_all("usr/share/icons/hicolor/scalable/apps", header)
+            .unwrap();
         push_file(squashfs, "example.desktop", DESKTOP_ENTRY.as_bytes());
-        push_file(squashfs, "usr/share/icons/hicolor/512x512/apps/example.png", PNG);
-        push_file(squashfs, "usr/share/icons/hicolor/scalable/apps/example.svg", b"<svg/>");
+        push_file(
+            squashfs,
+            "usr/share/icons/hicolor/512x512/apps/example.png",
+            PNG,
+        );
+        push_file(
+            squashfs,
+            "usr/share/icons/hicolor/scalable/apps/example.svg",
+            b"<svg/>",
+        );
     });
     let icon = inspect(&with_scalable).unwrap().icon.unwrap();
-    assert_eq!(icon.path, Path::new("/usr/share/icons/hicolor/scalable/apps/example.svg"));
+    assert_eq!(
+        icon.path,
+        Path::new("/usr/share/icons/hicolor/scalable/apps/example.svg")
+    );
 }
 
 #[test]
@@ -101,7 +149,10 @@ fn reports_missing_icon_and_missing_desktop_entry() {
     let no_desktop = appimage("no-desktop", |squashfs| {
         push_file(squashfs, "readme.txt", b"hello");
     });
-    assert!(matches!(inspect(&no_desktop), Err(Error::MissingDesktopEntry)));
+    assert!(matches!(
+        inspect(&no_desktop),
+        Err(Error::MissingDesktopEntry)
+    ));
 }
 
 #[test]
@@ -121,6 +172,9 @@ fn rejects_unsupported_inputs() {
     let no_payload = write_fixture("inspect-no-payload", &runtime(b"AI\x02", ""));
     let plain_elf = write_fixture("inspect-elf", &runtime(b"\0\0\0", ""));
     assert!(matches!(inspect(&type1), Err(Error::UnsupportedType1)));
-    assert!(matches!(inspect(&no_payload), Err(Error::UnsupportedPayload)));
+    assert!(matches!(
+        inspect(&no_payload),
+        Err(Error::UnsupportedPayload)
+    ));
     assert!(matches!(inspect(&plain_elf), Err(Error::NotAppImage)));
 }

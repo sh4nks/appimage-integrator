@@ -41,7 +41,11 @@ pub(crate) fn integrate_in_place(file: &Path, dirs: &Dirs) -> Result<Integrated,
 }
 
 #[cfg(feature = "update")]
-pub(crate) fn replace_integration(old: &Integrated, file: &Path, dirs: &Dirs) -> Result<Integrated, Error> {
+pub(crate) fn replace_integration(
+    old: &Integrated,
+    file: &Path,
+    dirs: &Dirs,
+) -> Result<Integrated, Error> {
     let (new, _) = integrate_into(file, None, dirs, Replace::Id(old.id.clone()))?;
     if new.id != old.id {
         fs::remove_file(&old.desktop_file)?;
@@ -92,7 +96,9 @@ fn integrate_into(
         None => source.clone(),
     };
     if source != appimage {
-        let takes_over_path = previous.as_ref().is_some_and(|previous| previous.appimage == appimage);
+        let takes_over_path = previous
+            .as_ref()
+            .is_some_and(|previous| previous.appimage == appimage);
         if appimage.exists() && !takes_over_path {
             return Err(Error::DestinationExists(appimage));
         }
@@ -138,7 +144,9 @@ pub fn list(dirs: &Dirs) -> Result<Vec<Integrated>, Error> {
     let mut integrated = Vec::new();
     for entry in entries {
         let path = entry?.path();
-        if path.extension().is_some_and(|extension| extension == "desktop")
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "desktop")
             && let Ok(content) = fs::read_to_string(&path)
             && let Some(item) = parse(&path, &content, dirs)
         {
@@ -182,7 +190,11 @@ fn parse(desktop_file: &Path, content: &str, dirs: &Dirs) -> Option<Integrated> 
 }
 
 fn entry_id(desktop_file: &Path) -> String {
-    desktop_file.file_stem().unwrap().to_string_lossy().into_owned()
+    desktop_file
+        .file_stem()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn move_file(from: &Path, to: &Path) -> io::Result<()> {
